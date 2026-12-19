@@ -1,0 +1,39 @@
+{
+  "name": "my-audio-cutter",
+  "version": "1.0.0",
+  "description": "Local audio editor for Android and Mac with USB and wireless phone editing",
+  "main": "index.js",
+  "scripts": {
+    "test": "node --test",
+    "dev": "vite",
+    "build": "vite build",
+    "android": "node bundle.mjs && expo run:android",
+    "start": "node server.mjs",
+    "bundle": "node bundle.mjs"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "type": "commonjs",
+  "dependencies": {
+    "@tanstack/react-router": "^1.171.0",
+    "@tanstack/react-start": "^1.170.1",
+    "@vitejs/plugin-react": "^6.3.1",
+    "@wekor/ffmpeg-kit-react-native": "^9.0.2",
+    "esbuild": "^0.28.2",
+    "expo": "~58.1.4",
+    "lucide-react": "^1.94.0",
+    "playwright": "^1.66.1",
+    "prettier": "^3.10.3",
+    "react": "^19.3.0",
+    "react-dom": "^19.3.0",
+    "react-native": "^0.88.2",
+    "react-native-safe-area-context": "~5.11.1",
+    "react-native-webview": "14.0.1",
+    "vite": "^8.4.4"
+  },
+  "private": true,
+  "overrides": {
+    "minimatch": "^11.0.8"
+  }
+}

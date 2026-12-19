@@ -1,0 +1,27 @@
+{
+  "expo": {
+    "name": "My Audio Cutter",
+    "slug": "my-audio-cutter",
+    "version": "1.0.0",
+    "orientation": "default",
+    "userInterfaceStyle": "dark",
+    "android": {
+      "package": "com.kalenwallin.myaudiocutter",
+      "blockedPermissions": [
+        "android.permission.RECORD_AUDIO",
+        "android.permission.READ_EXTERNAL_STORAGE",
+        "android.permission.WRITE_EXTERNAL_STORAGE",
+        "android.permission.SYSTEM_ALERT_WINDOW"
+      ],
+      "adaptiveIcon": {
+        "foregroundImage": "./assets/icon.png",
+        "backgroundColor": "#61f5a3"
+      }
+    },
+    "plugins": [
+      ["@wekor/ffmpeg-kit-react-native", { "package": "audio" }],
+      "./with-audio.cjs"
+    ],
+    "icon": "./assets/icon.png"
+  }
+}
