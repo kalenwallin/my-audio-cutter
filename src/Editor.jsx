@@ -31,7 +31,14 @@ import {
   stepped,
 } from "./audio.mjs";
 import { play, peaks } from "./player.mjs";
-import { openFile, listPhone, saveFile } from "./files.mjs";
+import {
+  openFile,
+  listPhone,
+  saveFile,
+  findDraft,
+  saveDraft,
+  cached,
+} from "./files.mjs";
 const time = (v) => {
   let cs = Math.round(v * 100);
   return (
@@ -262,7 +269,9 @@ export default function Editor({ mobile = false }) {
   const ctx = useRef(),
     stopper = useRef(),
     undo = useRef([]),
-    redo = useRef([]);
+    redo = useRef([]),
+    ready = useRef(false),
+    latest = useRef(null);
   const b = blocks[i],
     range = cut || [b?.start, b?.end];
   function stop() {
@@ -366,31 +375,80 @@ export default function Editor({ mobile = false }) {
   useEffect(() => {
     if (notice && !modal) window.scrollTo({ top: 0, behavior: "smooth" });
   }, [notice, modal]);
+  async function load(file, draft) {
+    ctx.current ??= new AudioContext();
+    window.scrollTo(0, 0);
+    M("");
+    T(null);
+    B([]);
+    const buffer = await ctx.current.decodeAudioData(file.data);
+    if (buffer.duration < 0.05) throw Error("Track too short");
+    const fits =
+      draft?.blocks?.[draft.i] &&
+      draft.blocks.every(
+        (x) => x.start >= 0 && x.start < x.end && x.end <= buffer.duration,
+      );
+    const d = fits ? draft : null;
+    T({ ...file, data: null, buffer, peaks: peaks(buffer) });
+    B(d?.blocks ?? [block(0, buffer.duration)]);
+    I(d?.i ?? 0);
+    C(d?.cut ?? null);
+    P(d?.pos ?? 0);
+    undo.current = d?.undo ?? [];
+    redo.current = d?.redo ?? [];
+    E(
+      d?.ext ??
+        (Object.hasOwn(formats, extension(file.name))
+          ? extension(file.name)
+          : "mp3"),
+    );
+  }
   function open(row) {
     run("Opening audio…", async () => {
       ctx.current ??= new AudioContext();
       const file = await openFile(mobile, row);
-      if (!file) return;
-      window.scrollTo(0, 0);
-      M("");
-      T(null);
-      B([]);
-      const buffer = await ctx.current.decodeAudioData(file.data);
-      if (buffer.duration < 0.05) throw Error("Track too short");
-      T({ ...file, data: null, buffer, peaks: peaks(buffer) });
-      B([block(0, buffer.duration)]);
-      I(0);
-      C(null);
-      P(0);
-      undo.current = [];
-      redo.current = [];
-      E(
-        Object.hasOwn(formats, extension(file.name))
-          ? extension(file.name)
-          : "mp3",
-      );
+      if (file) await load(file);
     });
   }
+  // Android keeps a draft of the open track, so leaving the app and coming
+  // back, even after Android closes it, returns to the same edit.
+  latest.current = track && {
+    name: track.name,
+    size: track.size,
+    blocks,
+    i,
+    cut,
+    pos,
+    ext,
+    undo: undo.current,
+    redo: redo.current,
+  };
+  useEffect(() => {
+    if (!mobile) return;
+    findDraft().then(async (saved) => {
+      if (saved)
+        await run("Restoring your draft…", async () => {
+          try {
+            const data = await cached(saved.file.size);
+            await load({ ...saved.file, data }, saved.draft);
+          } catch (e) {
+            saveDraft(null);
+            throw e;
+          }
+        });
+      ready.current = true;
+    });
+    const leave = () => {
+      if (document.hidden && ready.current) saveDraft(latest.current);
+    };
+    document.addEventListener("visibilitychange", leave);
+    return () => document.removeEventListener("visibilitychange", leave);
+  }, []);
+  useEffect(() => {
+    if (!ready.current) return;
+    const t = setTimeout(() => saveDraft(latest.current), 300);
+    return () => clearTimeout(t);
+  }, [track, blocks, i, cut, ext]);
   function phone() {
     run("Looking for audio…", async () => {
       R(await listPhone());

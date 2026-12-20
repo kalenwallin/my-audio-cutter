@@ -1,14 +1,16 @@
 import { createServer } from "node:http";
 import { readFile } from "node:fs/promises";
 import start from "./dist/server/server.mjs";
-import { api } from "./bridge.mjs";
+import { api, localHosts } from "./bridge.mjs";
 const host = "127.0.0.1:3017";
 createServer(async (req, res) => {
   try {
-    if (req.headers.host !== host) return res.writeHead(403).end();
+    if (!localHosts.includes(req.headers.host)) return res.writeHead(403).end();
     if (req.url === "/audio-api") return await api(req, res, () => {});
     if (req.url === "/") {
-      const page = await start.fetch(new Request("http://" + host + "/"));
+      const page = await start.fetch(
+        new Request("http://" + req.headers.host + "/"),
+      );
       res.writeHead(page.status, Object.fromEntries(page.headers));
       return res.end(Buffer.from(await page.arrayBuffer()));
     }

@@ -1,11 +1,15 @@
 import { extension, formats } from "./audio.mjs";
 let request = 0;
+const waiting = new Map();
 function native(info) {
+  window.reply ??= (r) => {
+    const w = waiting.get(r.id);
+    waiting.delete(r.id);
+    if (w) r.error ? w.reject(Error(r.error)) : w.resolve(r.value);
+  };
   return new Promise((resolve, reject) => {
     const id = ++request;
-    window.reply = (r) => {
-      if (r.id === id) r.error ? reject(Error(r.error)) : resolve(r.value);
-    };
+    waiting.set(id, { resolve, reject });
     window.ReactNativeWebView.postMessage(JSON.stringify({ ...info, id }));
   });
 }
@@ -21,18 +25,39 @@ async function api(info, file) {
   if (!r.ok) throw Error(await r.text());
   return r;
 }
+// Android keeps the opened track in its cache. Read it back in chunks.
+export async function cached(size) {
+  const data = new Uint8Array(size);
+  for (let offset = 0; offset < size;) {
+    const chunk = atob(await native({ op: "chunk", offset }));
+    for (let i = 0; i < chunk.length; i++) data[offset++] = chunk.charCodeAt(i);
+  }
+  return data.buffer;
+}
+// Android only. Drafts don't need a reply, so they skip the request queue.
+export function saveDraft(draft) {
+  window.ReactNativeWebView.postMessage(
+    JSON.stringify({ op: "draft", draft: draft && JSON.stringify(draft) }),
+  );
+}
+export async function findDraft() {
+  try {
+    const saved = await native({ op: "restore" });
+    if (!saved) return;
+    const draft = JSON.parse(saved.draft);
+    if (draft.size !== saved.size) throw Error("The draft is for another file");
+    const { path, size, replace } = saved;
+    return { draft, file: { name: draft.name, path, size, replace } };
+  } catch {
+    saveDraft(null);
+  }
+}
 export const listPhone = async () => (await api({ op: "list" })).json();
 export async function openFile(mobile, row) {
   if (mobile) {
     const f = await native({ op: "open" });
     if (!f) return;
-    const data = new Uint8Array(f.size);
-    for (let offset = 0; offset < data.length;) {
-      const chunk = atob(await native({ op: "chunk", offset }));
-      for (let i = 0; i < chunk.length; i++)
-        data[offset++] = chunk.charCodeAt(i);
-    }
-    return { ...f, data: data.buffer, replace: true };
+    return { ...f, data: await cached(f.size), replace: true };
   }
   if (row)
     return {

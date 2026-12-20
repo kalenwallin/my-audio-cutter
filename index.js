@@ -11,7 +11,7 @@ function App() {
   const web = useRef(null),
     file = useRef(null);
   async function message(event) {
-    const { op, id, ext, blocks, replace, offset } = JSON.parse(
+    const { op, id, ext, blocks, replace, offset, draft } = JSON.parse(
       event.nativeEvent.data,
     );
     const respond = (value, error) =>
@@ -23,7 +23,16 @@ function App() {
         const picked = await docs.open();
         if (picked) file.current = picked;
         respond(picked);
-      } else if (op === "chunk") respond(await docs.chunk(offset));
+      } else if (op === "restore") {
+        const saved = await docs.restore();
+        if (saved)
+          file.current = {
+            path: saved.path,
+            name: JSON.parse(saved.draft).name,
+          };
+        respond(saved);
+      } else if (op === "draft") await docs.draft(draft);
+      else if (op === "chunk") respond(await docs.chunk(offset));
       else if (op === "save") {
         const { path, name } = file.current;
         if (replace && extension(name) !== ext) throw Error("Format mismatch");

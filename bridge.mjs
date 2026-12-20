@@ -94,12 +94,14 @@ async function phoneSave(f, data, output, ext, replace) {
     await shell("rm -f " + quote(stage)).catch(() => {});
   }
 }
+// Both names reach only this Mac's loopback; dev-directory links use localhost.
+export const localHosts = ["127.0.0.1:3017", "localhost:3017"];
 export async function api(req, res, next) {
   if (req.url != "/audio-api") return next();
   if (
     req.method !== "POST" ||
-    req.headers.host !== "127.0.0.1:3017" ||
-    req.headers.origin !== "http://127.0.0.1:3017" ||
+    !localHosts.includes(req.headers.host) ||
+    req.headers.origin !== "http://" + req.headers.host ||
     req.headers["x-cutter"] !== "1"
   ) {
     res.writeHead(403).end();

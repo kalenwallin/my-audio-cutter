@@ -17,6 +17,10 @@ class DocumentsModule : Module() {
   private val context get() = requireNotNull(appContext.reactContext)
   private val resolver get() = context.contentResolver
   private val input get() = File(context.cacheDir, "original.audio")
+  // The editor's draft and the opened document survive a restart, so leaving
+  // the app and coming back restores the edit in progress.
+  private val draft get() = File(context.filesDir, "draft.json")
+  private val opened get() = File(context.filesDir, "source.txt")
   private val worker = Executors.newSingleThreadExecutor()
   private var source: Uri? = null
   private var pending: Promise? = null
@@ -53,11 +57,61 @@ class DocumentsModule : Module() {
     check(matches(uri, file)) { "Write verification failed" }
   }
 
+  private fun copyIn(uri: Uri) {
+    val tmp = File(context.cacheDir, "incoming")
+    requireNotNull(resolver.openInputStream(uri)).use { stream ->
+      tmp.outputStream().use { stream.copyTo(it) }
+    }
+    require(tmp.length() in 1..100000000L) { "Choose a song under 100 MB" }
+    check(tmp.renameTo(input))
+  }
+
+  // Keep access to the opened document after a restart and drop older grants.
+  private fun keep(uri: Uri) {
+    for (p in resolver.persistedUriPermissions) if (p.uri != uri) runCatching {
+      resolver.releasePersistableUriPermission(p.uri,
+        (if (p.isReadPermission) Intent.FLAG_GRANT_READ_URI_PERMISSION else 0) or
+          (if (p.isWritePermission) Intent.FLAG_GRANT_WRITE_URI_PERMISSION else 0))
+    }
+    runCatching {
+      resolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
+    }.recoverCatching { resolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION) }
+    opened.writeText(uri.toString())
+  }
+
+  private fun restore(): Map<String, Any>? {
+    if (!draft.exists()) return null
+    val uri = runCatching { Uri.parse(opened.readText()) }.getOrNull()
+    val grants = resolver.persistedUriPermissions.filter { it.uri == uri }
+    source = if (grants.isEmpty()) null else uri
+    // The system may clear the cached copy. Read the document again if allowed.
+    if (!input.exists() && runCatching { copyIn(requireNotNull(source)) }.isFailure) {
+      draft.delete()
+      return null
+    }
+    return mapOf(
+      "path" to input.path,
+      "size" to input.length().toInt(),
+      "replace" to grants.any { it.isWritePermission },
+      "draft" to draft.readText(),
+    )
+  }
+
   override fun definition() = ModuleDefinition {
     Name("CutterDocuments")
     AsyncFunction("open") { promise: Promise ->
       pick(Intent(Intent.ACTION_OPEN_DOCUMENT).setType("audio/*")
-        .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION), 7312, promise)
+        .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION or
+          Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION), 7312, promise)
+    }
+    AsyncFunction("restore") { restore() }
+    AsyncFunction("draft") { json: String? ->
+      if (json == null) draft.delete()
+      else {
+        val tmp = File(context.filesDir, "draft.tmp")
+        tmp.writeText(json)
+        check(tmp.renameTo(draft))
+      }
     }
     AsyncFunction("chunk") { offset: Int ->
       RandomAccessFile(input, "r").use {
@@ -100,13 +154,10 @@ class DocumentsModule : Module() {
               val name = resolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use {
                 if (it.moveToFirst()) it.getString(0) else null
               } ?: "Track"
-              val tmp = File(context.cacheDir, "incoming")
-              requireNotNull(resolver.openInputStream(uri)).use { stream ->
-                tmp.outputStream().use { stream.copyTo(it) }
-              }
-              require(tmp.length() in 1..100000000L) { "Choose a song under 100 MB" }
-              check(tmp.renameTo(input))
+              copyIn(uri)
+              draft.delete()
               source = uri
+              keep(uri)
               promise?.resolve(mapOf("name" to name, "path" to input.path, "size" to input.length().toInt()))
             }
           } catch (e: Exception) { promise?.reject("DOCUMENT", e.message, e) }
