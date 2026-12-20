@@ -14,6 +14,12 @@ createServer(async (req, res) => {
       res.writeHead(page.status, Object.fromEntries(page.headers));
       return res.end(Buffer.from(await page.arrayBuffer()));
     }
+    if (req.url === "/favicon.svg") {
+      res.setHeader("Content-Type", "image/svg+xml");
+      return res.end(
+        await readFile(new URL("./dist/client/favicon.svg", import.meta.url)),
+      );
+    }
     if (/^\/assets\/[\w.-]+\.(js|css)$/.test(req.url)) {
       res.setHeader(
         "Content-Type",
