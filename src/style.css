@@ -82,7 +82,17 @@ input[type="search"] {
   justify-content: center;
   font-size: 14px;
   font-weight: 550;
+}
+button,
+select {
   cursor: pointer;
+}
+input[type="search"] {
+  cursor: text;
+}
+input[type="search"]:focus {
+  outline: 2px solid var(--green);
+  outline-offset: -2px;
 }
 button {
   touch-action: manipulation;

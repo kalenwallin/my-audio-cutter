@@ -36,8 +36,8 @@ import {
   listPhone,
   saveFile,
   findDraft,
+  keepWebAudio,
   saveDraft,
-  cached,
 } from "./files.mjs";
 const time = (v) => {
   let cs = Math.round(v * 100);
@@ -379,10 +379,25 @@ export default function Editor({ mobile = false }) {
     ctx.current ??= new AudioContext();
     window.scrollTo(0, 0);
     M("");
-    T(null);
-    B([]);
-    const buffer = await ctx.current.decodeAudioData(file.data);
+    if (mobile) {
+      T(null);
+      B([]);
+    }
+    // Decoding detaches its input. Keep the original bytes for web storage.
+    const store = !mobile && !draft;
+    const buffer = await ctx.current.decodeAudioData(
+      store ? file.data.slice(0) : file.data,
+    );
     if (buffer.duration < 0.05) throw Error("Track too short");
+    if (store) {
+      try {
+        await keepWebAudio(file);
+      } catch {
+        file.draftId = null;
+        saveDraft(false, null);
+        N("Browser storage unavailable. This edit won't survive a refresh.");
+      }
+    }
     const fits =
       draft?.blocks?.[draft.i] &&
       draft.blocks.every(
@@ -410,9 +425,10 @@ export default function Editor({ mobile = false }) {
       if (file) await load(file);
     });
   }
-  // Android keeps a draft of the open track, so leaving the app and coming
-  // back, even after Android closes it, returns to the same edit.
+  // The open track is kept as a draft, so leaving the app, even when Android
+  // closes it, or refreshing the page returns to the same edit.
   latest.current = track && {
+    draftId: track.draftId,
     name: track.name,
     size: track.size,
     blocks,
@@ -423,30 +439,43 @@ export default function Editor({ mobile = false }) {
     undo: undo.current,
     redo: redo.current,
   };
+  function persist() {
+    const draft = latest.current;
+    if (!ready.current || (!mobile && !draft?.draftId)) return;
+    if (saveDraft(mobile, draft) === false)
+      N("Could not save the draft. Check your browser storage.");
+  }
   useEffect(() => {
-    if (!mobile) return;
-    findDraft().then(async (saved) => {
+    let cancelled = false;
+    findDraft(mobile).then(async (saved) => {
+      if (cancelled) return;
       if (saved)
         await run("Restoring your draft…", async () => {
           try {
-            const data = await cached(saved.file.size);
-            await load({ ...saved.file, data }, saved.draft);
+            await load(
+              { ...saved.file, data: await saved.data() },
+              saved.draft,
+            );
           } catch (e) {
-            saveDraft(null);
+            saveDraft(mobile, null);
             throw e;
           }
         });
       ready.current = true;
     });
-    const leave = () => {
-      if (document.hidden && ready.current) saveDraft(latest.current);
+    const leave = persist;
+    const hidden = () => document.hidden && leave();
+    document.addEventListener("visibilitychange", hidden);
+    if (!mobile) window.addEventListener("pagehide", leave);
+    return () => {
+      cancelled = true;
+      document.removeEventListener("visibilitychange", hidden);
+      window.removeEventListener("pagehide", leave);
     };
-    document.addEventListener("visibilitychange", leave);
-    return () => document.removeEventListener("visibilitychange", leave);
   }, []);
   useEffect(() => {
     if (!ready.current) return;
-    const t = setTimeout(() => saveDraft(latest.current), 300);
+    const t = setTimeout(persist, 300);
     return () => clearTimeout(t);
   }, [track, blocks, i, cut, ext]);
   function phone() {
@@ -463,6 +492,7 @@ export default function Editor({ mobile = false }) {
         M("");
         N(message);
         if (replace) {
+          if (!mobile) saveDraft(false, null);
           T(null);
           B([]);
         }

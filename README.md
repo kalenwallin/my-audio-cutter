@@ -22,7 +22,9 @@ npm run build
 npm start
 ```
 
-Open [MyAudioCutter](http://127.0.0.1:3017) in Chrome or Edge to edit Mac files in place. Browsers without the File System Access API can import files and download copies. After setup, double-click **Start Audio Cutter.command** to start and open the app. For development, use `npm run dev` instead. Run `npm test` with FFmpeg installed to test edits and rendered audio samples.
+Open [MyAudioCutter](http://127.0.0.1:3017) in Chrome or Edge to edit Mac files in place. Browsers without the File System Access API can import files and download copies. After setup, double-click **Start Audio Cutter.command** to start and open the app. For development, use `npm run dev` instead. Run `npm test` with FFmpeg installed to test edits and rendered audio samples. With the server running and Chrome installed, run `node scripts/check-web-draft.mjs` to test draft recovery in a temporary browser profile.
+
+The web editor stores one draft and a copy of the audio in this browser. Refreshing the page restores the edit, including undo and redo. Opening another track replaces the draft. Replacing the original or clearing site data removes it. Phone edits can reopen from the browser copy, but saving back to the phone requires the same server session and a connected phone.
 
 ### Edit a connected Android phone
 

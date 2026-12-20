@@ -26,7 +26,7 @@ async function api(info, file) {
   return r;
 }
 // Android keeps the opened track in its cache. Read it back in chunks.
-export async function cached(size) {
+async function cached(size) {
   const data = new Uint8Array(size);
   for (let offset = 0; offset < size;) {
     const chunk = atob(await native({ op: "chunk", offset }));
@@ -34,22 +34,89 @@ export async function cached(size) {
   }
   return data.buffer;
 }
-// Android only. Drafts don't need a reply, so they skip the request queue.
-export function saveDraft(draft) {
-  window.ReactNativeWebView.postMessage(
-    JSON.stringify({ op: "draft", draft: draft && JSON.stringify(draft) }),
-  );
+// The browser keeps the draft in localStorage, which writes synchronously and
+// so survives a refresh mid-edit, and a copy of the opened file in IndexedDB,
+// so a refresh restores the edit without asking for file access again.
+const DRAFT = "cutter-draft";
+function kept(mode, fn) {
+  return new Promise((resolve, reject) => {
+    const open = indexedDB.open("cutter", 1);
+    open.onupgradeneeded = () => open.result.createObjectStore("files");
+    open.onerror = () => reject(open.error);
+    open.onsuccess = () => {
+      const db = open.result;
+      let tx, request;
+      try {
+        tx = db.transaction("files", mode);
+        request = fn(tx.objectStore("files"));
+      } catch (error) {
+        db.close();
+        reject(error);
+        return;
+      }
+      tx.oncomplete = () => {
+        db.close();
+        resolve(request.result);
+      };
+      tx.onerror = tx.onabort = () => {
+        db.close();
+        reject(tx.error);
+      };
+    };
+  });
 }
-export async function findDraft() {
+export async function keepWebAudio({ data, file, ...meta }) {
+  // A disk-backed File can become unreadable if the original changes.
+  const blob = new File([data], meta.name, {
+    type: file?.type,
+    lastModified: file?.lastModified,
+  });
+  await kept("readwrite", (s) => s.put({ meta, blob }, "open"));
+}
+// Drafts don't need a reply, so on Android they skip the request queue.
+export function saveDraft(mobile, draft) {
+  if (mobile)
+    return window.ReactNativeWebView.postMessage(
+      JSON.stringify({ op: "draft", draft: draft && JSON.stringify(draft) }),
+    );
   try {
-    const saved = await native({ op: "restore" });
-    if (!saved) return;
-    const draft = JSON.parse(saved.draft);
-    if (draft.size !== saved.size) throw Error("The draft is for another file");
-    const { path, size, replace } = saved;
-    return { draft, file: { name: draft.name, path, size, replace } };
+    if (draft) return localStorage.setItem(DRAFT, JSON.stringify(draft));
+    localStorage.removeItem(DRAFT);
+    kept("readwrite", (s) => s.delete("open")).catch(() => {});
   } catch {
-    saveDraft(null);
+    return false;
+  }
+}
+// The saved draft, the track it edits and a reader for the track's audio.
+export async function findDraft(mobile) {
+  try {
+    if (mobile) {
+      const saved = await native({ op: "restore" });
+      if (!saved) return;
+      const draft = JSON.parse(saved.draft);
+      if (draft.size !== saved.size)
+        throw Error("The draft is for another file");
+      const { path, size, replace } = saved;
+      const file = { name: draft.name, path, size, replace };
+      return { draft, file, data: () => cached(size) };
+    }
+    const text = localStorage.getItem(DRAFT);
+    if (!text) return;
+    const draft = JSON.parse(text);
+    const { meta, blob } = (await kept("readonly", (s) => s.get("open"))) ?? {};
+    if (
+      !meta ||
+      meta.draftId !== draft.draftId ||
+      meta.name !== draft.name ||
+      blob?.size !== draft.size ||
+      meta.size !== draft.size
+    )
+      throw Error("The draft is for another file");
+    // Phone files are rendered from the phone, not from an upload.
+    const file = { ...meta, file: meta.id ? undefined : blob };
+    return { draft, file, data: () => blob.arrayBuffer() };
+  } catch {
+    saveDraft(mobile, null);
   }
 }
 export const listPhone = async () => (await api({ op: "list" })).json();
@@ -59,41 +126,39 @@ export async function openFile(mobile, row) {
     if (!f) return;
     return { ...f, data: await cached(f.size), replace: true };
   }
-  if (row)
-    return {
-      ...row,
-      data: await (await api({ op: "open", id: row.id })).arrayBuffer(),
-      replace: true,
-    };
-  let handle, file;
-  if (window.showOpenFilePicker) {
-    [handle] = await showOpenFilePicker({
-      types: [
-        {
-          description: "Audio",
-          accept: { "audio/*": Object.keys(formats).map((k) => "." + k) },
-        },
-      ],
-    });
-    file = await handle.getFile();
+  let opened;
+  if (row) {
+    const data = await (await api({ op: "open", id: row.id })).arrayBuffer();
+    opened = { ...row, data, replace: true };
   } else {
-    file = await new Promise((resolve) => {
-      const input = document.createElement("input");
-      input.type = "file";
-      input.accept = "audio/*";
-      input.onchange = () => resolve(input.files[0]);
-      input.oncancel = () => resolve();
-      input.click();
-    });
-    if (!file) return;
+    let handle, file;
+    if (window.showOpenFilePicker) {
+      [handle] = await showOpenFilePicker({
+        types: [
+          {
+            description: "Audio",
+            accept: { "audio/*": Object.keys(formats).map((k) => "." + k) },
+          },
+        ],
+      });
+      file = await handle.getFile();
+    } else {
+      file = await new Promise((resolve) => {
+        const input = document.createElement("input");
+        input.type = "file";
+        input.accept = "audio/*";
+        input.onchange = () => resolve(input.files[0]);
+        input.oncancel = () => resolve();
+        input.click();
+      });
+      if (!file) return;
+    }
+    const data = await file.arrayBuffer();
+    opened = { name: file.name, file, handle, data, replace: !!handle };
   }
-  return {
-    name: file.name,
-    file,
-    handle,
-    data: await file.arrayBuffer(),
-    replace: !!handle,
-  };
+  opened.size = opened.data.byteLength;
+  opened.draftId = crypto.randomUUID();
+  return opened;
 }
 export async function saveFile(mobile, f, blocks, ext, replace) {
   const info = { op: "save", blocks, ext, replace };
