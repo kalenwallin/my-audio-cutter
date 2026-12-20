@@ -1,4 +1,4 @@
-# My Audio Cutter
+# MyAudioCutter
 
 A local audio editor for Android (Expo) and Mac (TanStack Start). Both use the same waveform, Web Audio preview and FFmpeg edit instructions. The Android app bundles its editor and runs offline. The Mac server listens only on [127.0.0.1:3017](http://127.0.0.1:3017).
 
@@ -22,7 +22,7 @@ npm run build
 npm start
 ```
 
-Open [My Audio Cutter](http://127.0.0.1:3017) in Chrome or Edge to edit Mac files in place. Browsers without the File System Access API can import files and download copies. After setup, double-click **Start Audio Cutter.command** to start and open the app. For development, use `npm run dev` instead. Run `npm test` with FFmpeg installed to test edits and rendered audio samples.
+Open [MyAudioCutter](http://127.0.0.1:3017) in Chrome or Edge to edit Mac files in place. Browsers without the File System Access API can import files and download copies. After setup, double-click **Start Audio Cutter.command** to start and open the app. For development, use `npm run dev` instead. Run `npm test` with FFmpeg installed to test edits and rendered audio samples.
 
 ### Edit a connected Android phone
 

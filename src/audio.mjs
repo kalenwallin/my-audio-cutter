@@ -11,6 +11,21 @@ export const extension = (name) => name.split(".").pop().toLowerCase();
 export const lengthOf = (blocks) =>
   blocks.reduce((n, b) => n + b.end - b.start, 0);
 export const block = (start, end) => ({ start, end, in: 0, out: 0 });
+// The closest position to v that lies inside a kept block.
+export function nearest(blocks, v) {
+  let best = blocks[0].start;
+  for (const b of blocks) {
+    const c = Math.min(b.end, Math.max(b.start, v));
+    if (Math.abs(c - v) < Math.abs(best - v)) best = c;
+  }
+  return best;
+}
+// The next multiple of step above (dir 1) or below (dir -1) v: 3.24 + 0.25 gives 3.25, then 3.5.
+export function stepped(v, step, dir) {
+  const n = v / step;
+  const k = dir > 0 ? Math.floor(n + 1e-9) + 1 : Math.ceil(n - 1e-9) - 1;
+  return +(k * step).toFixed(9);
+}
 export function bound(b) {
   const duration = b.end - b.start;
   return { ...b, in: Math.min(b.in, duration), out: Math.min(b.out, duration) };

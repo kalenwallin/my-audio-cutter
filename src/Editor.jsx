@@ -1,6 +1,5 @@
 import React, { useState, useRef, useEffect } from "react";
 import {
-  AudioLines,
   FolderOpen,
   Smartphone,
   Scissors,
@@ -18,9 +17,19 @@ import {
   Square,
   FileMusic,
   ChevronRight,
+  ChevronDown,
   SplitSquareHorizontal,
 } from "lucide-react";
-import { block, edit, bound, lengthOf, formats, extension } from "./audio.mjs";
+import {
+  block,
+  edit,
+  bound,
+  lengthOf,
+  formats,
+  extension,
+  nearest,
+  stepped,
+} from "./audio.mjs";
 import { play, peaks } from "./player.mjs";
 import { openFile, listPhone, saveFile } from "./files.mjs";
 const time = (v) => {
@@ -34,8 +43,12 @@ const time = (v) => {
   );
 };
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
-function Numeric({ label, value, onChange, clock = false, step = 0.25 }) {
-  const [draft, set] = useState(null);
+const presets = [60, 10, 1, 0.25, 0.05, 0.01];
+function Numeric({ label, value, onChange, clock = false }) {
+  const [draft, set] = useState(null),
+    [size, setSize] = useState(0.25);
+  // Step from the value as shown, so a hidden 3.2499 moves on from 3.25.
+  const shown = clock ? Math.round(value * 100) / 100 : +value.toFixed(3);
   function commit() {
     const bits = draft?.trim().split(":").map(Number);
     if (bits?.length <= 2 && bits.every(Number.isFinite))
@@ -49,7 +62,7 @@ function Numeric({ label, value, onChange, clock = false, step = 0.25 }) {
         <input
           aria-label={label}
           inputMode={clock ? "text" : "decimal"}
-          value={draft ?? (clock ? time(value) : +value.toFixed(3))}
+          value={draft ?? (clock ? time(value) : shown)}
           onChange={(e) => set(e.target.value)}
           onFocus={(e) => e.target.select()}
           onBlur={commit}
@@ -61,14 +74,28 @@ function Numeric({ label, value, onChange, clock = false, step = 0.25 }) {
       <div className="step">
         <button
           aria-label={"Decrease " + label}
-          onClick={() => onChange(value - step)}
+          onClick={() => onChange(stepped(shown, size, -1))}
         >
           <Minus />
         </button>
-        {step} s
+        <span className="size">
+          {size} s
+          <ChevronDown />
+          <select
+            aria-label={label + " step"}
+            value={size}
+            onChange={(e) => setSize(+e.target.value)}
+          >
+            {presets.map((s) => (
+              <option key={s} value={s}>
+                {s} {s === 1 ? "second" : "seconds"}
+              </option>
+            ))}
+          </select>
+        </span>
         <button
           aria-label={"Increase " + label}
-          onClick={() => onChange(value + step)}
+          onClick={() => onChange(stepped(shown, size, 1))}
         >
           <Plus />
         </button>
@@ -76,9 +103,10 @@ function Numeric({ label, value, onChange, clock = false, step = 0.25 }) {
     </div>
   );
 }
-function Wave({ track, blocks, i, range, setEdge, pos, seek, cut, begin }) {
+function Wave({ track, blocks, i, range, setEdge, pos, scrub, cut, begin }) {
   const ref = useRef(),
-    drag = useRef();
+    drag = useRef(),
+    [speed, setSpeed] = useState(0);
   const duration = track.buffer.duration,
     pct = (v) => (100 * v) / duration + "%";
   useEffect(() => {
@@ -127,22 +155,61 @@ function Wave({ track, blocks, i, range, setEdge, pos, seek, cut, begin }) {
     const r = ref.current.getBoundingClientRect();
     return clamp((e.clientX - r.left) / r.width, 0, 1) * duration;
   }
+  // A handle knob or the playhead thumb always picks that control. Otherwise
+  // the closest line within reach wins, so the playhead can be grabbed right
+  // beside a handle. Anywhere else seeks there and keeps scrubbing.
+  function down(e) {
+    if (drag.current || e.button > 0) return;
+    const r = ref.current.getBoundingClientRect();
+    const gap = (v) => Math.abs(e.clientX - r.left - (v / duration) * r.width);
+    const knob = e.target.dataset.edge;
+    const n = knob != null ? +knob : +(gap(range[1]) < gap(range[0]));
+    const thumb =
+      e.target.classList.contains("thumb") ||
+      (knob == null &&
+        gap(pos) <= (e.pointerType === "mouse" ? 13 : 22) &&
+        gap(pos) < gap(range[n]));
+    e.currentTarget.setPointerCapture(e.pointerId);
+    if (!thumb && (knob != null || gap(range[n]) <= 13)) {
+      begin();
+      drag.current = { edge: n };
+    } else {
+      const v = thumb ? pos : at(e);
+      drag.current = { v, x: e.clientX, x0: e.clientX };
+      scrub.start(v);
+    }
+  }
+  // The playhead follows the finger's movement rather than jumping to it.
+  // Sliding the finger above or below the waveform slows it down.
+  function move(e) {
+    const d = drag.current;
+    if (!d) return;
+    if (d.edge != null) return setEdge(d.edge, at(e), true);
+    const r = ref.current.getBoundingClientRect();
+    const away = Math.max(0, r.top - e.clientY, e.clientY - r.bottom);
+    const rate = away < 48 ? 1 : away < 128 ? 1 / 4 : 1 / 16;
+    d.v = clamp(
+      d.v + ((e.clientX - d.x) / r.width) * duration * rate,
+      0,
+      duration,
+    );
+    d.x = e.clientX;
+    if (rate < 1 || Math.abs(e.clientX - d.x0) > 4) setSpeed(rate);
+    scrub.move(d.v);
+  }
+  function up() {
+    const d = drag.current;
+    drag.current = null;
+    setSpeed(0);
+    if (d && d.edge == null) scrub.end(d.v);
+  }
   return (
     <>
       <div
         className={"wave " + (cut ? "cut" : "")}
-        onPointerDown={(e) => {
-          const edge = e.target.dataset.edge;
-          if (edge != null) {
-            begin();
-            drag.current = +edge;
-            e.currentTarget.setPointerCapture(e.pointerId);
-          } else seek(at(e));
-        }}
-        onPointerMove={(e) => {
-          if (drag.current != null) setEdge(drag.current, at(e), true);
-        }}
-        onLostPointerCapture={() => (drag.current = null)}
+        onPointerDown={down}
+        onPointerMove={move}
+        onLostPointerCapture={up}
       >
         <canvas ref={ref} />
         <div
@@ -153,11 +220,23 @@ function Wave({ track, blocks, i, range, setEdge, pos, seek, cut, begin }) {
           <div
             key={n}
             className={"handle h" + n}
-            data-edge={n}
             style={{ left: pct(range[n]) }}
-          />
+          >
+            <i data-edge={n} />
+          </div>
         ))}
         <div className="playhead" style={{ left: pct(pos) }} />
+        <div className="thumb" style={{ left: pct(pos) }} />
+        {speed > 0 && (
+          <div className="scrub">
+            <b>{time(pos)}</b>
+            {speed === 1
+              ? "Slide down to fine-tune"
+              : speed === 1 / 4
+                ? "¼ speed"
+                : "1/16 speed"}
+          </div>
+        )}
       </div>
       <div className="ticks">
         {[0, 0.25, 0.5, 0.75, 1].map((n) => (
@@ -209,11 +288,25 @@ export default function Editor({ mobile = false }) {
     });
   }
   function seek(v) {
-    const j = blocks.findIndex((x) => x.end > v);
-    const start = j < 0 ? blocks[0].start : Math.max(v, blocks[j].start);
+    const start = nearest(blocks, v);
     P(start);
     if (playing) listen(start);
   }
+  // Playback pauses while the playhead is dragged and resumes from where it
+  // is released.
+  const resume = useRef(false);
+  const scrub = {
+    start(v) {
+      resume.current = playing;
+      stop();
+      P(nearest(blocks, v));
+    },
+    move: (v) => P(nearest(blocks, v)),
+    end(v) {
+      if (resume.current) listen(nearest(blocks, v));
+      resume.current = false;
+    },
+  };
   function remember() {
     stop();
     undo.current = [...undo.current.slice(-79), { blocks, i }];
@@ -335,10 +428,19 @@ export default function Editor({ mobile = false }) {
   return (
     <main>
       <header>
-        <span className="logo">
-          <AudioLines />
-        </span>
-        <strong>My Audio Cutter</strong>
+        <svg className="logo" viewBox="0 0 108 108" aria-hidden="true">
+          <path
+            fill="#65ffac"
+            d="M108 54C108 92.3 92.3 108 54 108S0 92.3 0 54 15.7 0 54 0s54 15.7 54 54Z"
+          />
+          <path
+            stroke="#151719"
+            strokeWidth="6"
+            strokeLinecap="round"
+            d="M27 50v8M38 39v30M49 28v52M60 44v20M71 35v38M82 49v10"
+          />
+        </svg>
+        <strong>MyAudioCutter</strong>
         {track && actions}
       </header>
       {notice && (
@@ -402,7 +504,7 @@ export default function Editor({ mobile = false }) {
           </div>
           <section className="panel">
             <Wave
-              {...{ track, blocks, i, range, pos, seek, cut }}
+              {...{ track, blocks, i, range, pos, scrub, cut }}
               begin={() => (cut ? stop() : remember())}
               setEdge={edge}
             />
@@ -413,7 +515,11 @@ export default function Editor({ mobile = false }) {
               <button
                 className="green round"
                 aria-label={playing ? "Pause" : "Play"}
-                onClick={() => (playing ? stop() : listen(pos))}
+                onClick={() =>
+                  playing
+                    ? stop()
+                    : listen(pos < blocks.at(-1).end ? pos : blocks[0].start)
+                }
               >
                 {playing ? <Pause /> : <Play fill="currentColor" />}
               </button>
@@ -483,7 +589,6 @@ export default function Editor({ mobile = false }) {
                       key={k}
                       label={"Fade " + k + " (s)"}
                       value={b[k]}
-                      step={0.5}
                       onChange={(v) =>
                         change(
                           blocks.with(i, bound({ ...b, [k]: Math.max(0, v) })),

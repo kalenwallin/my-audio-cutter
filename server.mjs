@@ -26,5 +26,5 @@ createServer(async (req, res) => {
     res.writeHead(500).end("Local server error");
   }
 }).listen(3017, "127.0.0.1", () =>
-  console.log("My Audio Cutter running at http://" + host),
+  console.log("MyAudioCutter running at http://" + host),
 );

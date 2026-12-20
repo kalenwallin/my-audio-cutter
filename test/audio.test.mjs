@@ -3,7 +3,33 @@ import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { block, edit, renderArgs, lengthOf, bound } from "../src/audio.mjs";
+import {
+  block,
+  edit,
+  renderArgs,
+  lengthOf,
+  bound,
+  nearest,
+  stepped,
+} from "../src/audio.mjs";
+test("the play position stays inside kept audio", () => {
+  const blocks = [block(1, 2), block(4, 6)];
+  assert.equal(nearest(blocks, 0), 1);
+  assert.equal(nearest(blocks, 1.5), 1.5);
+  assert.equal(nearest(blocks, 2.9), 2);
+  assert.equal(nearest(blocks, 3.1), 4);
+  assert.equal(nearest(blocks, 5.25), 5.25);
+  assert.equal(nearest(blocks, 9), 6);
+});
+test("steps snap to the next multiple of the step", () => {
+  assert.equal(stepped(3.24, 0.25, 1), 3.25);
+  assert.equal(stepped(3.25, 0.25, 1), 3.5);
+  assert.equal(stepped(3.24, 0.25, -1), 3);
+  assert.equal(stepped(3, 0.25, -1), 2.75);
+  assert.equal(stepped(0.3, 0.5, 1), 0.5);
+  assert.equal(stepped(0.5, 0.5, -1), 0);
+  assert.equal(stepped(0.1 + 0.2, 0.1, 1), 0.4);
+});
 test("two cuts keep the outer fades and the correct source positions", () => {
   let blocks = [{ ...block(1, 9), in: 0.25, out: 0.5 }];
   blocks = edit(blocks, 0, 2, 4, "cut");

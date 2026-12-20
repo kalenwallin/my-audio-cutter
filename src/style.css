@@ -37,8 +37,7 @@ button,
 aside,
 .blocks > div,
 .step,
-.graphic,
-.logo {
+.graphic {
   display: flex;
   align-items: center;
   gap: 10px;
@@ -49,7 +48,6 @@ header {
   font-size: 18px;
   letter-spacing: -0.45px;
 }
-.logo,
 .graphic span {
   display: grid;
   place-items: center;
@@ -59,10 +57,10 @@ header {
   color: #0b2317;
   border-radius: 11px;
 }
-.logo svg {
-  width: 25px;
-  height: 25px;
-  stroke-width: 2.5;
+.logo {
+  flex-shrink: 0;
+  width: 36px;
+  height: 36px;
 }
 .actions {
   margin-left: auto;
@@ -258,7 +256,7 @@ canvas {
   z-index: 2;
 }
 .handle:before,
-.handle:after {
+.handle i {
   content: "";
   position: absolute;
   background: var(--accent);
@@ -266,7 +264,7 @@ canvas {
   width: 2px;
   height: 100%;
 }
-.handle:after {
+.handle i {
   width: 20px;
   height: 26px;
   left: 3px;
@@ -277,22 +275,52 @@ canvas {
     linear-gradient(#15281b, #15281b) 58% center/1px 12px no-repeat,
     var(--accent);
 }
-.h1:after {
+.h1 i {
   top: auto;
   bottom: -14px;
 }
 .playhead {
   width: 2px;
+  margin-left: -1px;
   background: white;
   z-index: 1;
 }
-.playhead:before {
-  content: "";
+.thumb {
   position: absolute;
-  left: -4px;
-  top: -5px;
-  border: 5px solid transparent;
-  border-top: 8px solid white;
+  top: 50%;
+  width: 18px;
+  height: 18px;
+  margin: -9px 0 0 -9px;
+  border-radius: 50%;
+  background: white;
+  box-shadow:
+    0 0 0 3px #101312b0,
+    0 2px 8px #0009;
+  cursor: grab;
+  z-index: 3;
+}
+.scrub {
+  position: absolute;
+  top: 6px;
+  left: 50%;
+  transform: translateX(-50%);
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  padding: 5px 11px;
+  border-radius: 99px;
+  background: #101312e6;
+  border: 1px solid var(--line);
+  color: var(--soft);
+  font-size: 12px;
+  white-space: nowrap;
+  pointer-events: none;
+  z-index: 4;
+}
+.scrub b {
+  color: #f3f6f5;
+  font-size: 15px;
+  font-variant-numeric: tabular-nums;
 }
 .ticks {
   justify-content: space-between;
@@ -365,6 +393,31 @@ output {
 }
 .step button:last-child {
   border-left: 1px solid var(--line);
+}
+.size {
+  position: relative;
+  flex: 1;
+  align-self: stretch;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
+}
+.size svg {
+  width: 13px;
+  height: 13px;
+}
+/* The invisible select covers the label so a tap opens the system picker. */
+.size select {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  min-height: 0;
+  opacity: 0;
+}
+.size:has(select:focus-visible) {
+  outline: 2px solid var(--green);
+  outline-offset: -2px;
 }
 .blocks {
   max-height: 240px;

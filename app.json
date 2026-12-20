@@ -1,6 +1,6 @@
 {
   "expo": {
-    "name": "My Audio Cutter",
+    "name": "MyAudioCutter",
     "slug": "my-audio-cutter",
     "version": "1.0.0",
     "orientation": "default",
@@ -14,8 +14,8 @@
         "android.permission.SYSTEM_ALERT_WINDOW"
       ],
       "adaptiveIcon": {
-        "foregroundImage": "./assets/icon.png",
-        "backgroundColor": "#61f5a3"
+        "foregroundImage": "./assets/adaptive-icon.png",
+        "backgroundColor": "#65ffac"
       }
     },
     "plugins": [
